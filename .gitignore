@@ -1,0 +1,16 @@
+﻿# OS / IDE
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
+
+# Logs
+*.log
+npm-debug.log*
+
+# Dependencies (not used but safe)
+node_modules/
+
+# Env
+.env
+.env.*

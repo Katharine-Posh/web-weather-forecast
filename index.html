@@ -1,0 +1,99 @@
+﻿<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="description" content="Веб-приложение прогноза погоды: текущее местоположение и выбранные города.">
+  <title>Прогноз погоды</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="./css/styles.css">
+</head>
+<body>
+  <div class="app" id="app">
+    <header class="topbar">
+      <div class="brand">
+        <svg class="brand__mark" viewBox="0 0 24 24" width="24" height="24" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <circle cx="8.5" cy="8" r="3" fill="#fcd34d" stroke="#d97706"/>
+          <path d="M8.5 2.4v1.2M3 8h1.2M4.3 3.8l.9.9M12.8 3.8l-.9.9" stroke="#d97706"/>
+          <path d="M7.5 19h10a3.75 3.75 0 0 0 .6-7.45 5.25 5.25 0 0 0-10.1-1.1A4 4 0 0 0 7.5 19Z" fill="#f1f5f9" stroke="#475569"/>
+        </svg>
+        <h1 class="brand__title">Прогноз погоды</h1>
+      </div>
+      <div class="topbar__actions">
+        <button class="btn btn--ghost" id="refresh-btn" type="button" aria-label="Обновить прогноз">
+          <span class="btn__icon" aria-hidden="true">
+            <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M21 12a9 9 0 1 1-2.64-6.36"/>
+              <polyline points="21 3 21 9 15 9"/>
+            </svg>
+          </span>
+          <span class="btn__label">Обновить</span>
+        </button>
+      </div>
+    </header>
+
+        <main class="layout"></main>
+
+    <footer class="footer">
+      <p class="footer__text">Данные о погоде: <a class="footer__link" href="https://open-meteo.com/" target="_blank" rel="noopener noreferrer">Open-Meteo</a></p>
+    </footer>
+  </div>
+
+  <div class="modal" id="add-city-modal" aria-hidden="true">
+    <div class="modal__backdrop" id="modal-backdrop"></div>
+    <div class="modal__dialog" role="dialog" aria-modal="true" aria-labelledby="add-city-title">
+      <div class="modal__head">
+        <div>
+          <h2 class="modal__title" id="add-city-title">Добавить город</h2>
+          <p class="modal__subtitle">Введите название города и выберите подходящий вариант из списка.</p>
+        </div>
+        <button class="icon-btn" id="close-modal-btn" type="button" aria-label="Закрыть окно">
+          <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round">
+            <path d="M6 6l12 12M18 6 6 18"/>
+          </svg>
+        </button>
+      </div>
+
+      <form class="city-form" id="city-form" novalidate>
+        <label class="field">
+          <span class="field__label">Город</span>
+          <div class="field__input-wrap">
+            <input class="field__input" id="city-input" name="city" type="text" placeholder="Например, Санкт-Петербург" autocomplete="off" aria-describedby="city-error city-help" aria-autocomplete="list" aria-expanded="false" aria-controls="city-suggestions" required>
+            <span class="field__icon" aria-hidden="true">
+              <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round">
+                <circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/>
+              </svg>
+            </span>
+          </div>
+          <span class="field__help" id="city-help">Можно выбрать город из подсказок или ввести название вручную.</span>
+          <span class="field__error" id="city-error" role="status" aria-live="polite"></span>
+        </label>
+
+        <div class="suggestions" id="city-suggestions" role="listbox" aria-label="Подсказки городов">
+          <!-- Suggestions rendered by JS -->
+        </div>
+
+        <div class="form-actions">
+          <button class="btn btn--ghost" id="cancel-modal-btn" type="button">Отмена</button>
+          <button class="btn btn--primary" id="submit-city-btn" type="submit">
+            <span class="btn__label">Показать погоду</span>
+          </button>
+        </div>
+      </form>
+
+      <div class="modal__note" id="geo-denied-note" hidden>
+        <p class="modal__note-title">Доступ к геолокации отключён</p>
+        <p class="modal__note-text">Вы можете вручную выбрать город — мы сохраним его и покажем прогноз.</p>
+      </div>
+    </div>
+  </div>
+
+  <div class="sr-only" id="sr-announcer" aria-live="polite" aria-atomic="true"></div>
+  <noscript>
+    <div class="noscript-banner">Для работы приложения нужен JavaScript.</div>
+  </noscript>
+  <script type="module" src="./js/app.js"></script>
+</body>
+</html>
