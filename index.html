@@ -34,7 +34,112 @@
       </div>
     </header>
 
-        <main class="layout"></main>
+    <main class="layout">
+      <section class="panel panel--locations" aria-labelledby="locations-title">
+        <div class="panel__head">
+          <h2 class="panel__title" id="locations-title">Локации</h2>
+          <button class="btn btn--primary btn--sm" id="open-add-city-btn" type="button">
+            <span class="btn__icon" aria-hidden="true">+</span>
+            <span class="btn__label">Добавить город</span>
+          </button>
+        </div>
+
+        <ul class="location-list" id="location-list" aria-label="Список сохраненных локаций">
+          <!-- Locations rendered by JS -->
+        </ul>
+
+        <p class="location-list__empty" id="locations-empty" hidden>Пока нет сохраненных городов. Добавьте первый город.</p>
+      </section>
+
+      <section class="panel panel--weather" aria-labelledby="weather-title">
+        <div class="panel__head panel__head--weather">
+          <div>
+            <h2 class="panel__title" id="weather-title">
+              <span class="location-title" id="location-title">Текущее местоположение</span>
+            </h2>
+            <p class="location-subtitle" id="location-subtitle"></p>
+          </div>
+          <div class="status-pill" id="status-pill" data-status="loading" aria-live="polite">
+            <span class="status-pill__dot" aria-hidden="true"></span>
+            <span class="status-pill__text" id="status-pill-text">Загрузка</span>
+          </div>
+        </div>
+
+        <div class="inline-alert" id="global-error" role="alert" aria-live="assertive" hidden>
+          <div class="inline-alert__icon" aria-hidden="true">!</div>
+          <div class="inline-alert__body">
+            <p class="inline-alert__title">Не удалось загрузить погоду</p>
+            <p class="inline-alert__message" id="global-error-message">Проверьте подключение к интернету и попробуйте снова.</p>
+          </div>
+          <button class="btn btn--ghost btn--sm" id="retry-btn" type="button">Повторить</button>
+        </div>
+
+        <div class="weather-content" id="weather-content">
+          <article class="current-card" aria-label="Текущая погода">
+            <div class="current-card__main">
+              <img class="weather-icon weather-icon--large" id="current-icon" src="./assets/icons/unknown.svg" alt="" aria-hidden="true" width="72" height="72">
+              <div class="current-card__temp-wrap">
+                <p class="current-card__label">Сейчас</p>
+                <p class="current-card__temp">
+                  <span id="current-temp">--</span><span class="current-card__deg">°C</span>
+                </p>
+                <p class="current-card__desc" id="current-desc">—</p>
+              </div>
+            </div>
+            <div class="current-card__meta">
+              <div class="meta-item">
+                <span class="meta-item__label">Ощущается как</span>
+                <span class="meta-item__value" id="current-feels">--°C</span>
+              </div>
+              <div class="meta-item">
+                <span class="meta-item__label">Ветер</span>
+                <span class="meta-item__value" id="current-wind">-- м/с</span>
+              </div>
+              <div class="meta-item">
+                <span class="meta-item__label">Влажность</span>
+                <span class="meta-item__value" id="current-humidity">--%</span>
+              </div>
+              <div class="meta-item">
+                <span class="meta-item__label">Давление</span>
+                <span class="meta-item__value" id="current-pressure">-- мм рт. ст.</span>
+              </div>
+            </div>
+          </article>
+
+          <div class="forecast-block">
+            <div class="forecast-block__head">
+              <h3 class="forecast-block__title">Прогноз на 3 дня</h3>
+            </div>
+            <div class="forecast-grid" id="forecast-grid" aria-label="Прогноз на ближайшие дни">
+              <article class="forecast-card is-skeleton" aria-hidden="true">
+                <p class="forecast-card__day">Сегодня</p>
+                <div class="forecast-card__icon"></div>
+                <p class="forecast-card__temps"><span class="forecast-card__max">--°</span> <span class="forecast-card__min">--°</span></p>
+                <p class="forecast-card__desc">Загрузка...</p>
+              </article>
+              <article class="forecast-card is-skeleton" aria-hidden="true">
+                <p class="forecast-card__day">Завтра</p>
+                <div class="forecast-card__icon"></div>
+                <p class="forecast-card__temps"><span class="forecast-card__max">--°</span> <span class="forecast-card__min">--°</span></p>
+                <p class="forecast-card__desc">Загрузка...</p>
+              </article>
+              <article class="forecast-card is-skeleton" aria-hidden="true">
+                <p class="forecast-card__day">Послезавтра</p>
+                <div class="forecast-card__icon"></div>
+                <p class="forecast-card__temps"><span class="forecast-card__max">--°</span> <span class="forecast-card__min">--°</span></p>
+                <p class="forecast-card__desc">Загрузка...</p>
+              </article>
+            </div>
+          </div>
+        </div>
+
+        <div class="state-overlay" id="loading-overlay" aria-live="polite">
+          <div class="spinner" aria-hidden="true"></div>
+          <p class="state-overlay__title">Загрузка данных</p>
+          <p class="state-overlay__text" id="loading-message">Получаем данные о погоде…</p>
+        </div>
+      </section>
+    </main>
 
     <footer class="footer">
       <p class="footer__text">Данные о погоде: <a class="footer__link" href="https://open-meteo.com/" target="_blank" rel="noopener noreferrer">Open-Meteo</a></p>
