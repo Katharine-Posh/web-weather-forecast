@@ -200,6 +200,27 @@ function formatUpdatedAt(isoString) {
   }
 }
 
+function ensureValidActiveLocation() {
+  const active = getActiveLocation(state);
+  if (active) {
+    state.activeLocationId = active.id;
+    return active;
+  }
+
+  if (state.geoLocation) {
+    state.activeLocationId = "geo";
+    return state.geoLocation;
+  }
+
+  if (state.cities.length > 0) {
+    state.activeLocationId = state.cities[0].id;
+    return state.cities[0];
+  }
+
+  state.activeLocationId = null;
+  return null;
+}
+
 function getLocationSecondaryText(location) {
   if (!location) return "";
   if (location.type === "geo") {
@@ -213,6 +234,19 @@ function getLocationSecondaryText(location) {
   return [place, coords].filter(Boolean).join(" • ");
 }
 
+function normalizeQuery(value) {
+  return String(value || "").trim().replace(/\s+/g, " ").toLowerCase();
+}
+
+function escapeHtml(value) {
+  return String(value ?? "")
+    .replaceAll("&", "&amp;")
+    .replaceAll("<", "&lt;")
+    .replaceAll(">", "&gt;")
+    .replaceAll('"', "&quot;")
+    .replaceAll("'", "&#039;");
+}
+
 function renderLocationList() {
   if (!els.locationList) return;
   els.locationList.innerHTML = "";
@@ -222,6 +256,12 @@ function renderLocationList() {
     items.push(state.geoLocation);
   }
   state.cities.forEach((city) => items.push({ ...city, type: "city" }));
+
+  // Keep active selection valid if storage contained stale id.
+  if (state.activeLocationId && !items.some((item) => item.id === state.activeLocationId)) {
+    state.activeLocationId = items[0]?.id || null;
+    persistState();
+  }
 
   if (els.locationsEmpty) {
     els.locationsEmpty.hidden = items.length > 0;
@@ -538,8 +578,12 @@ function closeModal() {
   els.modal.setAttribute("aria-hidden", "true");
   document.body.style.overflow = "";
   clearCityError();
+  clearSuggestions();
   if (els.cityInput) {
     els.cityInput.classList.remove("has-error");
+  }
+  if (els.submitCityBtn) {
+    els.submitCityBtn.disabled = false;
   }
 }
 
@@ -567,13 +611,13 @@ async function resolveGeoLocationName(latitude, longitude) {
 }
 
 async function loadWeatherForActiveLocation({ silent = false, forceRefresh = false, keepExistingOnError = false } = {}) {
-  const location = getActiveLocation(state);
+  const location = ensureValidActiveLocation();
   if (!location) {
     setStatus("idle");
     setGlobalError("");
     state.weather = null;
     render();
-    openModal({ showGeoDeniedNote: false });
+    openModal({ showGeoDeniedNote: !state.geoLocation });
     return;
   }
 
@@ -606,9 +650,10 @@ async function loadWeatherForActiveLocation({ silent = false, forceRefresh = fal
 }
 
 async function initGeolocationFlow() {
-  const hasSavedLocation = Boolean(state.activeLocationId && getActiveLocation(state));
+  const hasSavedLocation = Boolean(ensureValidActiveLocation());
 
   if (hasSavedLocation) {
+    persistState();
     render();
     await loadWeatherForActiveLocation({ silent: false });
     return;
@@ -811,6 +856,8 @@ function pickSuggestionById(id) {
 }
 
 async function handleSuggestionClick(event) {
+  if (els.submitCityBtn?.disabled) return;
+
   const queryBtn = event.target.closest("[data-suggestion-query]");
   if (queryBtn) {
     const query = queryBtn.dataset.suggestionQuery || "";
@@ -840,6 +887,10 @@ async function submitCitySelection() {
   if (query.length < MIN_QUERY_LENGTH) {
     showCityError("Введите название города (минимум 2 символа).");
     els.cityInput?.focus();
+    return;
+  }
+
+  if (els.submitCityBtn?.disabled) {
     return;
   }
 
