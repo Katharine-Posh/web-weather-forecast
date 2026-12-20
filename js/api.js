@@ -58,7 +58,7 @@ function buildUrl(baseUrl, params) {
   return url.toString();
 }
 
-async function fetchJson(url, { timeoutMs = REQUEST_TIMEOUT_MS, signal } = {}) {
+async function fetchJson(url, { timeoutMs = REQUEST_TIMEOUT_MS, signal, forceRefresh = false } = {}) {
   const controller = new AbortController();
   const timeoutId = setTimeout(() => controller.abort(new Error("timeout")), timeoutMs);
 
@@ -75,7 +75,8 @@ async function fetchJson(url, { timeoutMs = REQUEST_TIMEOUT_MS, signal } = {}) {
     const response = await fetch(url, {
       method: "GET",
       headers: { "Accept": "application/json" },
-      signal: controller.signal
+      signal: controller.signal,
+      cache: forceRefresh ? "no-store" : "default"
     });
 
     if (!response.ok) {
@@ -268,7 +269,7 @@ function normalizeForecastResponse(data) {
   };
 }
 
-export async function fetchForecast(latitude, longitude, { signal } = {}) {
+export async function fetchForecast(latitude, longitude, { signal, forceRefresh = false } = {}) {
   const lat = Number(latitude);
   const lon = Number(longitude);
   if (!Number.isFinite(lat) || !Number.isFinite(lon)) {
@@ -285,6 +286,6 @@ export async function fetchForecast(latitude, longitude, { signal } = {}) {
     forecast_days: 3
   });
 
-  const data = await fetchJson(url, { signal });
+  const data = await fetchJson(url, { signal, forceRefresh });
   return normalizeForecastResponse(data);
 }

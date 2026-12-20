@@ -106,7 +106,14 @@ function setStatus(status, message) {
     els.loadingMessage.textContent = message;
   }
   if (els.refreshBtn) {
-    els.refreshBtn.disabled = status === "loading";
+    const isLoading = status === "loading";
+    els.refreshBtn.disabled = isLoading;
+    els.refreshBtn.classList.toggle("is-loading", isLoading);
+    els.refreshBtn.setAttribute("aria-busy", String(isLoading));
+    const label = els.refreshBtn.querySelector(".btn__label");
+    if (label) {
+      label.textContent = isLoading ? "Обновляем..." : "Обновить";
+    }
   }
 }
 
@@ -559,7 +566,7 @@ async function resolveGeoLocationName(latitude, longitude) {
   return [place.name, place.country].filter(Boolean).join(", ");
 }
 
-async function loadWeatherForActiveLocation({ silent = false } = {}) {
+async function loadWeatherForActiveLocation({ silent = false, forceRefresh = false, keepExistingOnError = false } = {}) {
   const location = getActiveLocation(state);
   if (!location) {
     setStatus("idle");
@@ -576,7 +583,7 @@ async function loadWeatherForActiveLocation({ silent = false } = {}) {
   render();
 
   try {
-    const weather = await fetchForecast(location.latitude, location.longitude);
+    const weather = await fetchForecast(location.latitude, location.longitude, { forceRefresh });
     if (requestId !== state.lastRequestId) return;
 
     state.weather = weather;
@@ -589,7 +596,11 @@ async function loadWeatherForActiveLocation({ silent = false } = {}) {
     console.error("Ошибка загрузки погоды:", error);
     setStatus("error");
     const message = error?.message || "Не удалось загрузить прогноз. Попробуйте ещё раз.";
-    setGlobalError(message);
+    if (keepExistingOnError && state.weather) {
+      setGlobalError(`${message} Показаны последние загруженные данные.`);
+    } else {
+      setGlobalError(message);
+    }
     render();
   }
 }
@@ -670,11 +681,12 @@ function handleLocationListClick(event) {
 
 async function handleRefresh() {
   if (state.status === "loading") return;
-  await loadWeatherForActiveLocation({ silent: true });
+  const hadWeather = Boolean(state.weather);
+  await loadWeatherForActiveLocation({ silent: true, forceRefresh: true, keepExistingOnError: hadWeather });
 }
 
 function handleRetry() {
-  void loadWeatherForActiveLocation({ silent: false });
+  void loadWeatherForActiveLocation({ silent: false, forceRefresh: true });
 }
 
 function handleModalOpen() {

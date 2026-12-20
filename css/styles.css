@@ -217,6 +217,10 @@ a {
   animation: spin 0.8s linear infinite;
 }
 
+.btn.is-loading .btn__icon svg {
+  animation: spin 0.75s linear infinite;
+}
+
 .icon-btn {
   width: 36px;
   height: 36px;
