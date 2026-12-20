@@ -1,4 +1,4 @@
-﻿import {
+import {
   fetchForecast,
   formatCoordinates,
   formatPlaceSecondary,
@@ -17,6 +17,16 @@ import {
 
 const DEFAULT_GEO_LABEL = "Текущее местоположение";
 const GEOLOCATION_TIMEOUT_MS = 10000;
+const SUGGESTION_DEBOUNCE_MS = 350;
+const MIN_QUERY_LENGTH = 2;
+const POPULAR_CITY_QUERIES = [
+  "Москва",
+  "Санкт-Петербург",
+  "Новосибирск",
+  "Екатеринбург",
+  "Казань",
+  "Нижний Новгород"
+];
 
 const state = {
   ...loadState(),
@@ -24,7 +34,12 @@ const state = {
   error: null,
   weather: null,
   lastRequestId: 0,
-  isRefreshing: false
+  suggestions: [],
+  selectedSuggestion: null,
+  suggestionsQuery: "",
+  suggestionRequestId: 0,
+  suggestionTimer: null,
+  isSuggesting: false
 };
 
 const els = {
@@ -39,8 +54,8 @@ const els = {
   cityForm: document.getElementById("city-form"),
   cityInput: document.getElementById("city-input"),
   cityError: document.getElementById("city-error"),
-  submitCityBtn: document.getElementById("submit-city-btn"),
   suggestions: document.getElementById("city-suggestions"),
+  submitCityBtn: document.getElementById("submit-city-btn"),
   locationList: document.getElementById("location-list"),
   locationsEmpty: document.getElementById("locations-empty"),
   locationTitle: document.getElementById("location-title"),
@@ -114,16 +129,6 @@ function announce(message) {
   }
 }
 
-function formatTemp(value, unit = "°C") {
-  if (typeof value !== "number" || Number.isNaN(value)) return "—";
-  const rounded = Math.round(value);
-  const sign = rounded > 0 ? "+" : "";
-  // For negative values Math.round keeps the minus sign; for +0 keep "0".
-  const normalized = Object.is(rounded, -0) ? 0 : rounded;
-  const prefix = normalized > 0 ? "+" : "";
-  return `${prefix}${normalized}${unit}`;
-}
-
 function formatTempNoSign(value, unit = "°C") {
   if (typeof value !== "number" || Number.isNaN(value)) return "—";
   const rounded = Math.round(value);
@@ -149,7 +154,6 @@ function formatPressure(value, unitFromApi) {
 function formatDayLabel(dateString, index, timeZone) {
   if (index === 0) return "Сегодня";
   if (index === 1) return "Завтра";
-
   try {
     const date = new Date(`${dateString}T00:00:00`);
     return new Intl.DateTimeFormat("ru-RU", {
@@ -272,6 +276,7 @@ function renderLocationList() {
     els.locationList.appendChild(li);
   });
 }
+
 function setWeatherIcon(img, iconName, description = "", options = {}) {
   if (!img) return;
   img.src = getWeatherIconSrc(iconName, options);
@@ -395,36 +400,6 @@ function render() {
   renderForecast(state.weather);
 }
 
-function openModal({ showGeoDeniedNote = false } = {}) {
-  if (!els.modal) return;
-  els.modal.classList.add("is-open");
-  els.modal.setAttribute("aria-hidden", "false");
-  document.body.style.overflow = "hidden";
-  if (els.geoDeniedNote) {
-    els.geoDeniedNote.hidden = !showGeoDeniedNote;
-  }
-  if (els.cityError) {
-    els.cityError.textContent = "";
-  }
-  if (els.cityInput) {
-    els.cityInput.classList.remove("has-error");
-    window.setTimeout(() => els.cityInput.focus(), 30);
-  }
-}
-
-function closeModal() {
-  if (!els.modal) return;
-  els.modal.classList.remove("is-open");
-  els.modal.setAttribute("aria-hidden", "true");
-  document.body.style.overflow = "";
-  if (els.cityError) {
-    els.cityError.textContent = "";
-  }
-  if (els.cityInput) {
-    els.cityInput.classList.remove("has-error");
-  }
-}
-
 function showCityError(message) {
   if (els.cityError) {
     els.cityError.textContent = message;
@@ -436,6 +411,129 @@ function showCityError(message) {
 
 function clearCityError() {
   showCityError("");
+}
+
+function setSuggestionsLoading(isLoading) {
+  state.isSuggesting = isLoading;
+  renderSuggestionState();
+}
+
+function clearSuggestions() {
+  state.suggestions = [];
+  state.selectedSuggestion = null;
+  state.suggestionsQuery = "";
+  state.isSuggesting = false;
+  if (state.suggestionTimer) {
+    window.clearTimeout(state.suggestionTimer);
+    state.suggestionTimer = null;
+  }
+  renderSuggestionState();
+}
+
+function getSuggestionMeta(place) {
+  return [place.admin1, place.country].filter(Boolean).join(", ") || "Город";
+}
+
+function renderSuggestionState() {
+  if (!els.suggestions) return;
+  els.suggestions.innerHTML = "";
+
+  const query = String(els.cityInput?.value || "").trim();
+
+  if (!query) {
+    const label = document.createElement("p");
+    label.className = "suggestions__label";
+    label.textContent = "Популярные города";
+    els.suggestions.appendChild(label);
+
+    POPULAR_CITY_QUERIES.forEach((name) => {
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "suggestion-item";
+      btn.dataset.suggestionQuery = name;
+      btn.innerHTML = `
+        <span class="suggestion-item__main">
+          <span class="suggestion-item__name">${escapeHtml(name)}</span>
+          <span class="suggestion-item__meta">Быстрый выбор</span>
+        </span>
+        <span class="suggestion-item__type">Подсказка</span>
+      `;
+      els.suggestions.appendChild(btn);
+    });
+    return;
+  }
+
+  if (query.length < MIN_QUERY_LENGTH) {
+    const hint = document.createElement("p");
+    hint.className = "suggestions__empty";
+    hint.textContent = "Введите минимум 2 символа, чтобы увидеть подсказки.";
+    els.suggestions.appendChild(hint);
+    return;
+  }
+
+  if (state.isSuggesting) {
+    const status = document.createElement("div");
+    status.className = "suggestions__status";
+    status.innerHTML = '<span class="suggestions__spinner" aria-hidden="true"></span><span>Ищем подходящие города…</span>';
+    els.suggestions.appendChild(status);
+    return;
+  }
+
+  if (state.suggestions.length === 0) {
+    const empty = document.createElement("p");
+    empty.className = "suggestions__empty";
+    empty.textContent = "Подходящих городов не найдено. Можно попробовать другое название или выбрать вариант из подсказок.";
+    els.suggestions.appendChild(empty);
+    return;
+  }
+
+  const label = document.createElement("p");
+  label.className = "suggestions__label";
+  label.textContent = "Выберите город из списка";
+  els.suggestions.appendChild(label);
+
+  state.suggestions.forEach((place) => {
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = `suggestion-item${state.selectedSuggestion && String(state.selectedSuggestion.id) === String(place.id) ? " is-active" : ""}`;
+    btn.dataset.suggestionId = String(place.id);
+
+    const meta = getSuggestionMeta(place);
+    btn.innerHTML = `
+      <span class="suggestion-item__main">
+        <span class="suggestion-item__name">${escapeHtml(place.name)}</span>
+        <span class="suggestion-item__meta">${escapeHtml(meta)}</span>
+      </span>
+      <span class="suggestion-item__type">${escapeHtml(place.countryCode || "Город")}</span>
+    `;
+    els.suggestions.appendChild(btn);
+  });
+}
+
+function openModal({ showGeoDeniedNote = false } = {}) {
+  if (!els.modal) return;
+  els.modal.classList.add("is-open");
+  els.modal.setAttribute("aria-hidden", "false");
+  document.body.style.overflow = "hidden";
+  if (els.geoDeniedNote) {
+    els.geoDeniedNote.hidden = !showGeoDeniedNote;
+  }
+  clearCityError();
+  renderSuggestionState();
+  if (els.cityInput) {
+    window.setTimeout(() => els.cityInput.focus(), 30);
+  }
+}
+
+function closeModal() {
+  if (!els.modal) return;
+  els.modal.classList.remove("is-open");
+  els.modal.setAttribute("aria-hidden", "true");
+  document.body.style.overflow = "";
+  clearCityError();
+  if (els.cityInput) {
+    els.cityInput.classList.remove("has-error");
+  }
 }
 
 function getCurrentPosition() {
@@ -460,6 +558,7 @@ async function resolveGeoLocationName(latitude, longitude) {
   if (!place) return "";
   return [place.name, place.country].filter(Boolean).join(", ");
 }
+
 async function loadWeatherForActiveLocation({ silent = false } = {}) {
   const location = getActiveLocation(state);
   if (!location) {
@@ -580,6 +679,10 @@ function handleRetry() {
 
 function handleModalOpen() {
   clearCityError();
+  if (els.cityInput) {
+    els.cityInput.value = "";
+  }
+  clearSuggestions();
   openModal({ showGeoDeniedNote: !state.geoLocation && !state.cities.length });
 }
 
@@ -605,6 +708,7 @@ function handleGlobalErrorClick(event) {
     handleRetry();
   }
 }
+
 function createCityFromSuggestion(suggestion) {
   return {
     id: makeCityId(suggestion),
@@ -624,14 +728,118 @@ function addCityAndSelect(city) {
   render();
 }
 
-async function handleCitySubmit(event) {
-  event.preventDefault();
+function findExistingCityByQuery(query) {
+  const normalized = normalizeQuery(query);
+  if (!normalized) return null;
+  return state.cities.find((city) => normalizeQuery(city.name) === normalized) || null;
+}
+
+async function fetchSuggestions(query) {
+  const normalized = normalizeQuery(query);
+  if (normalized.length < MIN_QUERY_LENGTH) {
+    state.suggestions = [];
+    state.suggestionsQuery = normalized;
+    state.selectedSuggestion = null;
+    renderSuggestionState();
+    return;
+  }
+
+  const requestId = ++state.suggestionRequestId;
+  setSuggestionsLoading(true);
+  try {
+    const results = await searchCities(query, { count: 6, language: "ru" });
+    if (requestId !== state.suggestionRequestId) return;
+    state.suggestions = results;
+    state.suggestionsQuery = normalized;
+
+    if (state.selectedSuggestion) {
+      const stillExists = results.find((item) => String(item.id) === String(state.selectedSuggestion.id));
+      state.selectedSuggestion = stillExists || null;
+    }
+
+    setSuggestionsLoading(false);
+  } catch (error) {
+    if (requestId !== state.suggestionRequestId) return;
+    console.warn("Ошибка загрузки подсказок:", error);
+    state.suggestions = [];
+    state.suggestionsQuery = normalized;
+    state.selectedSuggestion = null;
+    setSuggestionsLoading(false);
+  }
+}
+
+function scheduleSuggestionsFetch(query) {
+  if (state.suggestionTimer) {
+    window.clearTimeout(state.suggestionTimer);
+  }
+  state.suggestionTimer = window.setTimeout(() => {
+    void fetchSuggestions(query);
+  }, SUGGESTION_DEBOUNCE_MS);
+}
+
+function handleCityInput() {
+  clearCityError();
+  const value = String(els.cityInput?.value || "");
+  if (state.selectedSuggestion && normalizeQuery(state.selectedSuggestion.name) !== normalizeQuery(value)) {
+    state.selectedSuggestion = null;
+  }
+  scheduleSuggestionsFetch(value);
+  renderSuggestionState();
+}
+
+function pickSuggestionById(id) {
+  const found = state.suggestions.find((item) => String(item.id) === String(id));
+  if (!found) return;
+  state.selectedSuggestion = found;
+  if (els.cityInput) {
+    els.cityInput.value = found.name;
+  }
+  clearCityError();
+  renderSuggestionState();
+}
+
+async function handleSuggestionClick(event) {
+  const queryBtn = event.target.closest("[data-suggestion-query]");
+  if (queryBtn) {
+    const query = queryBtn.dataset.suggestionQuery || "";
+    if (els.cityInput) {
+      els.cityInput.value = query;
+      els.cityInput.focus();
+    }
+    clearCityError();
+    scheduleSuggestionsFetch(query);
+    await fetchSuggestions(query);
+    return;
+  }
+
+  const itemBtn = event.target.closest("[data-suggestion-id]");
+  if (!itemBtn) return;
+
+  pickSuggestionById(itemBtn.dataset.suggestionId);
+  if (state.selectedSuggestion) {
+    await submitCitySelection();
+  }
+}
+
+async function submitCitySelection() {
   clearCityError();
 
   const query = String(els.cityInput?.value || "").trim();
-  if (query.length < 2) {
+  if (query.length < MIN_QUERY_LENGTH) {
     showCityError("Введите название города (минимум 2 символа).");
     els.cityInput?.focus();
+    return;
+  }
+
+  const existing = findExistingCityByQuery(query);
+  if (existing && !state.selectedSuggestion) {
+    state.activeLocationId = existing.id;
+    persistState();
+    closeModal();
+    if (els.cityInput) els.cityInput.value = "";
+    clearSuggestions();
+    render();
+    await loadWeatherForActiveLocation({ silent: false });
     return;
   }
 
@@ -641,32 +849,61 @@ async function handleCitySubmit(event) {
   setStatus("loading", "Ищем город и загружаем прогноз…");
 
   try {
-    const results = await searchCities(query, { count: 5, language: "ru" });
-    if (results.length === 0) {
-      setStatus(state.weather ? "ready" : "idle");
-      showCityError("Город не найден. Проверьте название и попробуйте снова.");
-      return;
+    let selected = state.selectedSuggestion;
+
+    if (!selected || normalizeQuery(selected.name) !== normalizeQuery(query)) {
+      const results = await searchCities(query, { count: 6, language: "ru" });
+      state.suggestions = results;
+      state.suggestionsQuery = normalizeQuery(query);
+      renderSuggestionState();
+
+      if (results.length === 0) {
+        setStatus(state.weather ? "ready" : "idle");
+        showCityError("Город не найден. Проверьте название и выберите город из подсказок.");
+        return;
+      }
+
+      const exactMatches = results.filter((item) => normalizeQuery(item.name) === normalizeQuery(query));
+      if (exactMatches.length === 1) {
+        selected = exactMatches[0];
+      } else if (exactMatches.length > 1) {
+        setStatus(state.weather ? "ready" : "idle");
+        showCityError("Найдено несколько городов с таким названием. Выберите нужный вариант из списка.");
+        return;
+      } else {
+        setStatus(state.weather ? "ready" : "idle");
+        showCityError("Уточните город: выберите подходящий вариант из подсказок.");
+        return;
+      }
     }
 
-    const exactMatch = results.find((item) => item.name.toLowerCase() === query.toLowerCase());
-    const selected = exactMatch || results[0];
     const city = createCityFromSuggestion(selected);
-
+    const duplicate = state.cities.find((item) => item.id === city.id);
     addCityAndSelect(city);
     closeModal();
     if (els.cityInput) {
       els.cityInput.value = "";
     }
+    clearSuggestions();
     await loadWeatherForActiveLocation({ silent: false });
+
+    if (duplicate) {
+      announce(`Город уже был в списке: ${city.name}`);
+    }
   } catch (error) {
     console.error("Ошибка при добавлении города:", error);
     setStatus(state.weather ? "ready" : "error");
-    showCityError(error?.message || "Не удалось найти город. Попробуйте ещё раз.");
+    showCityError(error?.message || "Не удалось проверить город. Попробуйте ещё раз.");
   } finally {
     if (els.submitCityBtn) {
       els.submitCityBtn.disabled = false;
     }
   }
+}
+
+async function handleCitySubmit(event) {
+  event.preventDefault();
+  await submitCitySelection();
 }
 
 function bindEvents() {
@@ -680,8 +917,9 @@ function bindEvents() {
   els.globalError?.addEventListener("click", handleGlobalErrorClick);
   document.addEventListener("keydown", handleDocumentKeydown);
 
-  els.cityInput?.addEventListener("input", () => {
-    clearCityError();
+  els.cityInput?.addEventListener("input", handleCityInput);
+  els.suggestions?.addEventListener("click", (event) => {
+    void handleSuggestionClick(event);
   });
 }
 
@@ -696,4 +934,3 @@ init().catch((error) => {
   setStatus("error");
   setGlobalError("Произошла ошибка при запуске приложения. Обновите страницу.");
 });
-
